@@ -49,6 +49,7 @@ import {
 } from "lucide-react";
 import { isSupabaseConfigured, supabase } from "./lib/supabase";
 import "./styles.css";
+import { PrintA4, PrintClassFilter, printDate } from "./lib/print-a4";
 
 const TEMPLATE_URL = "/templates/Bantu_Beres_Template_Import.xlsx";
 const SESSION_KEY = "bb_buku_kerja_session";
@@ -4392,6 +4393,15 @@ function AttendancePage({ data, onSave, onImport }) {
       title="Presensi"
       action={
         <div className="section-actions">
+          <PrintA4
+            title="Presensi"
+            subtitle={`${classRow?.name || "Kelas belum dipilih"} · ${printDate(date)} · ${sessionType === "subject" ? `${data.subjects.find((item) => item.id === subjectId)?.name || "Mata pelajaran"} · ${startTime}–${endTime}` : "Wali kelas"} · Sesuai tampilan, termasuk perubahan belum disimpan`}
+            rows={classRow ? roster.map((student) => ({
+              siswa: student.full_name,
+              status: { H: "Hadir", S: "Sakit", I: "Izin", A: "Alpa" }[statuses[student.id]] || "Belum diisi",
+              catatan: notes[student.id] || "",
+            })) : []}
+          />
           <ImportActions onImport={onImport} />
           <button
             className="primary-button"
@@ -4572,6 +4582,8 @@ function JournalPage({ data, onAdd, onDelete }) {
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [pdfBusy, setPdfBusy] = useState(null);
   const [pdfError, setPdfError] = useState("");
+  const [historyClassId, setHistoryClassId] = useState("");
+  const visibleJournals = historyClassId ? data.journals.filter((row) => row.class_id === historyClassId) : data.journals;
   const exportPdf = async (journals, key) => {
     if (pdfBusy || !journals.length) return;
     setPdfBusy(key);
@@ -4695,7 +4707,16 @@ function JournalPage({ data, onAdd, onDelete }) {
       <div className="list-heading journal-history-heading">
         <p className="eyebrow">RIWAYAT JURNAL</p>
         <div className="journal-history-actions">
-          <span>{data.journals.length} catatan tersimpan</span>
+          <PrintClassFilter classes={data.classes} value={historyClassId} onChange={setHistoryClassId} />
+          <span>{visibleJournals.length} catatan ditampilkan</span>
+          <PrintA4 title="Jurnal mengajar" landscape
+            subtitle={data.classes.find((item) => item.id === historyClassId)?.name || "Semua kelas"}
+            rows={visibleJournals.map((row) => ({
+              tanggal: printDate(row.journal_date), kelas: data.classes.find((item) => item.id === row.class_id)?.name,
+              mata_pelajaran: data.subjects.find((item) => item.id === row.subject_id)?.name || "Umum",
+              topik: row.topic, aktivitas: row.activity, refleksi: row.reflection, tindak_lanjut: row.follow_up,
+            }))}
+          />
           <button
             type="button"
             className="secondary-button journal-pdf-button"
@@ -4709,13 +4730,13 @@ function JournalPage({ data, onAdd, onDelete }) {
       </div>
       {pdfError ? <p className="journal-export-error" role="alert">{pdfError}</p> : null}
       <div className="journal-list">
-        {data.journals.length === 0 ? (
+        {visibleJournals.length === 0 ? (
           <EmptyState
             title="Belum ada jurnal"
             desc="Simpan catatan pertama untuk membangun riwayat pembelajaran."
           />
         ) : (
-          data.journals.map((journal) => (
+          visibleJournals.map((journal) => (
             <details className="journal-card journal-details" key={journal.id}>
               <summary>
                 <span className="date-block">
@@ -4768,6 +4789,11 @@ function JournalPage({ data, onAdd, onDelete }) {
 }
 
 function GradesPage({ data, onImport, onAdd, onMaster }) {
+  const [historyClassId, setHistoryClassId] = useState("");
+  const historyClass = data.classes.find((item) => item.id === historyClassId);
+  const visibleGrades = historyClassId ? data.grades.filter((row) =>
+    row.class_id ? row.class_id === historyClassId : historyClass && row.class_name === historyClass.name,
+  ) : data.grades;
   const [showForm, setShowForm] = useState(false);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
@@ -5000,9 +5026,19 @@ function GradesPage({ data, onImport, onAdd, onMaster }) {
           </button>
         </form>
       )}
+      <div className="section-actions">
+        <PrintClassFilter classes={data.classes} value={historyClassId} onChange={setHistoryClassId} />
+        <PrintA4 title="Penilaian" landscape subtitle={historyClass?.name || "Semua kelas"}
+          rows={visibleGrades.map((row) => ({
+            tanggal: printDate(row.assessment_date), siswa: row.student_name,
+            kelas: row.class_name, mata_pelajaran: row.subject_name, asesmen: row.assessment_title,
+            kategori: row.assessment_category, nilai: `${row.point ?? "–"} / ${row.max_point || 100}`, catatan: row.comment,
+          }))}
+        />
+      </div>
       <div className="grade-summary">
-        <strong>{data.grades.length}</strong>
-        <span>baris nilai tersimpan</span>
+        <strong>{visibleGrades.length}</strong>
+        <span>baris nilai ditampilkan</span>
         <div className="grade-progress">
           <span
             style={{
@@ -5020,13 +5056,13 @@ function GradesPage({ data, onImport, onAdd, onMaster }) {
         </div>
       </div>
       <div className="table-card">
-        {data.grades.length === 0 ? (
+        {visibleGrades.length === 0 ? (
           <EmptyState
             title="Belum ada nilai"
             desc="Input nilai dari daftar siswa atau import template resmi."
           />
         ) : (
-          data.grades.map((grade) => (
+          visibleGrades.map((grade) => (
             <div className="data-row grade-row" key={grade.id}>
               <span className="person-avatar blue">
                 {avatarName(grade.student_name)}
@@ -5930,6 +5966,10 @@ function ReportsPage({ data, setActive, onDelete }) {
             <span>Data rinci untuk {reportPeriodLabel || "seluruh kelas"}.</span>
           </div>
           <div className="report-actions">
+            <PrintA4 title={report.title} landscape subtitle={reportPeriodLabel || "Seluruh kelas"}
+              rows={report.rows} summaryRows={report.summaryRows}
+              summary={report.summaryCards?.map((item) => `${item.label}: ${item.value}`).join(" · ")}
+            />
             <button
               className="secondary-button"
               onClick={() => setPreviewOpen(true)}
